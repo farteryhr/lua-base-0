@@ -419,9 +419,11 @@ static void doREPL (lua_State *L) {
 
 
 /*
-** Push on the stack the contents of table 'arg' from 1 to #arg
-** base 0 mod:
 ** Push on the stack the contents of table 'arg' from 1 to #arg - 1
+** base 0 mod: the 'arg' table starts at 0 and its length counts arg[0] (the
+** script name) as well, while the key/value layout is unchanged: arg[0] is
+** the script name and the script arguments start at arg[1].  There are
+** therefore only n - 1 arguments to push.
 */
 static int pushargs (lua_State *L) {
   int i, n;
@@ -429,15 +431,10 @@ static int pushargs (lua_State *L) {
     luaL_error(L, "'arg' is not a table");
   n = (int)luaL_len(L, -1);
   luaL_checkstack(L, n + 3, "too many arguments to script");
-  /* 
-  ** base 0 mod: args now starts from 0, the length includes [0],
-  ** but the key-value correspondence remains [0] = script name,
-  ** so only need to push the latter n-1 starting from 1.
-  */
   for (i = 1; i <= n - 1; i++)
     lua_rawgeti(L, -i, i);
   lua_remove(L, -i);  /* remove table from the stack */
-  return n - 1; /* base 0 mod: the real number of args */
+  return n - 1;  /* base 0 mod: the real number of arguments */
 }
 
 

@@ -84,7 +84,7 @@ static int utflen (lua_State *L) {
     const char *s1 = utf8_decode(s + posi, NULL);
     if (s1 == NULL) {  /* conversion error? */
       lua_pushnil(L);  /* return nil ... */
-      lua_pushinteger(L, posi + 1);  /* ... and current position */
+      lua_pushinteger(L, posi);  /* ... and current (0-based) position */
       return 2;
     }
     posi = s1 - s;
@@ -186,8 +186,8 @@ static int byteoffset (lua_State *L) {
        }
      }
      else {
-       /* n--; */ /* do not move for 1st character */
-       /* base 0 mod: 1 means to skip */
+       /* base 0 mod: 'n' is a 0-based offset, so n == 0 already means
+       ** "the current character" and no adjustment is needed here. */
        while (n > 0 && posi < (lua_Integer)len) {
          do {  /* find beginning of next character */
            posi++;
@@ -207,7 +207,7 @@ static int byteoffset (lua_State *L) {
 static int iter_aux (lua_State *L) {
   size_t len;
   const char *s = luaL_checklstring(L, 1, &len);
-  lua_Integer n = lua_tointeger(L, 2) - 1;
+  lua_Integer n = lua_tointeger(L, 2);
   if (n < 0)  /* first iteration? */
     n = 0;  /* start from here */
   else if (n < (lua_Integer)len) {
@@ -221,7 +221,7 @@ static int iter_aux (lua_State *L) {
     const char *next = utf8_decode(s + n, &code);
     if (next == NULL || iscont(next))
       return luaL_error(L, "invalid UTF-8 code");
-    lua_pushinteger(L, n + 1);
+    lua_pushinteger(L, n);
     lua_pushinteger(L, code);
     return 2;
   }
@@ -232,7 +232,9 @@ static int iter_codes (lua_State *L) {
   luaL_checkstring(L, 1);
   lua_pushcfunction(L, iter_aux);
   lua_pushvalue(L, 1);
-  lua_pushinteger(L, 0);
+  /* base 0 mod: the control variable is the (0-based) position of the last
+  ** character returned, so the loop starts at -1. */
+  lua_pushinteger(L, -1);
   return 3;
 }
 

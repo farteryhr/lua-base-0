@@ -38,9 +38,15 @@
 ** Pseudo-indices
 ** (-LUAI_MAXSTACK is the minimum valid index; we keep some free empty
 ** space after that to help overflow detection)
+**
+** base 0 mod: upvalues are numbered from 0 everywhere. Both the upvalue
+** pseudo-indices ('lua_upvalueindex') and the upvalue APIs ('lua_getupvalue',
+** 'lua_setupvalue', 'lua_upvalueid', 'lua_upvaluejoin') count from 0, so
+** 'lua_upvalueindex(0)' is the same upvalue that 'lua_getupvalue(f, 0)'
+** returns.
 */
 #define LUA_REGISTRYINDEX	(-LUAI_MAXSTACK - 1000)
-#define lua_upvalueindex(i)	(LUA_REGISTRYINDEX - (i))
+#define lua_upvalueindex(i)	(LUA_REGISTRYINDEX - (i) - 1)
 
 
 /* thread status */

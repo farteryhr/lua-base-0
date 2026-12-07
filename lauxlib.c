@@ -588,7 +588,11 @@ LUALIB_API char *luaL_buffinitsize (lua_State *L, luaL_Buffer *B, size_t sz) {
 ** =======================================================
 */
 
-/* index of free-list header */
+/*
+** Index of the free-list header. It must be a key that no reference
+** returned by 'luaL_ref' can ever take: in this base-0 flavour references
+** start at 0 and grow, so they are all non-negative.
+*/
 #define freelist	(-1)
 
 

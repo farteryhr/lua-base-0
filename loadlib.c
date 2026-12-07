@@ -326,14 +326,15 @@ static void *checkclib (lua_State *L, const char *path) {
 
 /*
 ** registry.CLIBS[path] = plib        -- for queries
-** registry.CLIBS[#CLIBS + 1] = plib  -- also keep a list of all libraries
+** registry.CLIBS[#CLIBS] = plib  -- also keep a list of all libraries
+** (base 0 mod: the append position is #CLIBS, not #CLIBS + 1)
 */
 static void addtoclib (lua_State *L, const char *path, void *plib) {
   lua_rawgetp(L, LUA_REGISTRYINDEX, &CLIBS);
   lua_pushlightuserdata(L, plib);
   lua_pushvalue(L, -1);
   lua_setfield(L, -3, path);  /* CLIBS[path] = plib */
-  lua_rawseti(L, -2, luaL_len(L, -2));  /* CLIBS[#CLIBS + 1] = plib */
+  lua_rawseti(L, -2, luaL_len(L, -2));  /* CLIBS[#CLIBS] = plib */
   lua_pop(L, 1);  /* pop CLIBS table */
 }
 
@@ -473,7 +474,7 @@ static const char *findfile (lua_State *L, const char *name,
                                            const char *pname,
                                            const char *dirsep) {
   const char *path;
-  lua_getfield(L, lua_upvalueindex(1), pname);
+  lua_getfield(L, lua_upvalueindex(0), pname);
   path = lua_tostring(L, -1);
   if (path == NULL)
     luaL_error(L, "'package.%s' must be a string", pname);
@@ -571,7 +572,7 @@ static void findloader (lua_State *L, const char *name) {
   luaL_Buffer msg;  /* to build error message */
   luaL_buffinit(L, &msg);
   /* push 'package.searchers' to index 3 in the stack */
-  if (lua_getfield(L, lua_upvalueindex(1), "searchers") != LUA_TTABLE)
+  if (lua_getfield(L, lua_upvalueindex(0), "searchers") != LUA_TTABLE)
     luaL_error(L, "'package.searchers' must be a table");
   /*  iterate over available searchers to find a loader */
   for (i = 0; ; i++) {
@@ -638,7 +639,7 @@ static void set_env (lua_State *L) {
       lua_iscfunction(L, -1))
     luaL_error(L, "'module' not called from a Lua function");
   lua_pushvalue(L, -2);  /* copy new environment table to top */
-  lua_setupvalue(L, -2, 1);
+  lua_setupvalue(L, -2, 0);
   lua_pop(L, 1);  /* remove function */
 }
 

@@ -268,8 +268,10 @@ static int math_random (lua_State *L) {
   }
   /*
   ** random integer in the interval [low, up]
-  ** base 0 mod: [low, up) for 1 arg case, [low, up] for 2 args case.
-  ** adjustment deferred because of possible integer overflow.
+  ** base 0 mod: with one argument the range is [0, up), because that argument
+  ** is then a count-like bound; with two arguments it is the closed range
+  ** [low, up], which makes 'math.random(a, b)' agree with the (inclusive)
+  ** numeric 'for'. 'inclusive' remembers which of the two applies.
   */
   luaL_argcheck(L, low < up || (inclusive == 1 && low == up), 1, "interval is empty");
   luaL_argcheck(L, low >= 0 || up <= LUA_MAXINTEGER + low, 1,

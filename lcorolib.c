@@ -72,7 +72,7 @@ static int luaB_coresume (lua_State *L) {
 
 
 static int luaB_auxwrap (lua_State *L) {
-  lua_State *co = lua_tothread(L, lua_upvalueindex(1));
+  lua_State *co = lua_tothread(L, lua_upvalueindex(0));
   int r = auxresume(L, co, lua_gettop(L));
   if (r < 0) {
     if (lua_type(L, -1) == LUA_TSTRING) {  /* error object is a string? */

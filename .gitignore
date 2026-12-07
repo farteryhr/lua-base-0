@@ -1,0 +1,18 @@
+# local working notes: contains machine-specific paths and settings,
+# and must survive branch switches untouched
+/AGENTS.md
+
+# build output (build.ps1)
+/build/
+*.obj
+*.lib
+*.exe
+*.dll
+*.pdb
+*.ilk
+*.exp
+
+# test output that may end up next to the tests
+/test_base0/*.exe
+/test_base0/*.obj
+/test_base0/*.bat

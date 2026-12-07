@@ -242,6 +242,8 @@ static int luaB_pairs (lua_State *L) {
 
 /*
 ** Traversal function for 'ipairs'
+** base 0 mod: the control variable holds the index of the value that was
+** returned last time; the next call moves it up by one.
 */
 static int ipairsaux (lua_State *L) {
   lua_Integer i = luaL_checkinteger(L, 2) + 1;
@@ -261,7 +263,7 @@ static int luaB_ipairs (lua_State *L) {
   luaL_checkany(L, 1);
   lua_pushcfunction(L, ipairsaux);  /* iteration function */
   lua_pushvalue(L, 1);  /* state */
-  lua_pushinteger(L, -1);  /* initial value */
+  lua_pushinteger(L, -1);  /* initial value (one before the first index) */
   return 3;
 #endif
 }
@@ -271,7 +273,7 @@ static int load_aux (lua_State *L, int status, int envidx) {
   if (status == LUA_OK) {
     if (envidx != 0) {  /* 'env' parameter? */
       lua_pushvalue(L, envidx);  /* environment for loaded function */
-      if (!lua_setupvalue(L, -2, 1))  /* set it as 1st upvalue */
+      if (!lua_setupvalue(L, -2, 0))  /* set it as 1st upvalue */
         lua_pop(L, 1);  /* remove 'env' if not used by previous call */
     }
     return 1;

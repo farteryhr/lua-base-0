@@ -139,9 +139,8 @@ static Node *mainposition (const Table *t, const TValue *key) {
 
 /*
 ** returns the index for 'key' if 'key' is an appropriate key to live in
-** the array part of the table, 0 otherwise.
-** base 0 mod:
-** returns MAXASIZE otherwise.
+** the array part of the table.
+** base 0 mod: returns MAXASIZE if 'key' is not an appropriate array index.
 */
 static unsigned int arrayindex (const TValue *key) {
   if (ttisinteger(key)) {
@@ -502,10 +501,7 @@ TValue *luaH_newkey (lua_State *L, Table *t, const TValue *key) {
 ** search function for integers
 */
 const TValue *luaH_getint (Table *t, lua_Integer key) {
-  /* (1 <= key && key <= t->sizearray)
-  ** base 0 mod:
-  ** (0 <= key && key < t->sizearray)
-  */
+  /* base 0 mod: (0 <= key && key < t->sizearray) */
   if (l_castS2U(key) < t->sizearray)
     return &t->array[key];
   else {
@@ -621,29 +617,24 @@ void luaH_setint (lua_State *L, Table *t, lua_Integer key, TValue *value) {
 
 
 static int unbound_search (Table *t, unsigned int j) {
-  /* i is zero or a present index 
-  ** base 0 mod:
-  ** i is zero or (a present index) + 1
-  */
-  unsigned int i = j;
+  unsigned int i = j;  /* i is zero or a present index */
   j++;
   /* find 'i' and 'j' such that i is present and j is not */
   while (!ttisnil(luaH_getint(t, j))) {
     i = j;
     if (j > cast(unsigned int, MAX_INT)/2) {  /* overflow? */
       /* table was built with bad purposes: resort to linear search */
-      /* base 0 mod: shit */
-      i = 0;
+      i = 1;
       while (!ttisnil(luaH_getint(t, i))) i++;
-      return i;
+      return i - 1;
     }
     j *= 2;
   }
   /* now do a binary search between them */
-  while (j - i >= 1) {
+  while (j - i > 1) {
     unsigned int m = (i+j)/2;
     if (ttisnil(luaH_getint(t, m))) j = m;
-    else i = m + 1;
+    else i = m;
   }
   return i;
 }
@@ -652,25 +643,29 @@ static int unbound_search (Table *t, unsigned int j) {
 /*
 ** Try to find a boundary in table 't'. A 'boundary' is an integer index
 ** such that t[i] is non-nil and t[i+1] is nil (and 0 if t[1] is nil).
-** base 0 mod:
-** such that t[i-1] is non-nil and t[i] is nil (and 0 if t[0] is nil).
+** In this base-0 flavour a boundary is an integer index such that t[i-1]
+** is non-nil and t[i] is nil (and 0 if t[0] is nil); that is, the returned
+** value is one past the last non-nil (contiguous) index, so it doubles as
+** the length of the table.  Keys are shifted down by one w.r.t. standard
+** Lua, hence every boundary is shifted up by one; indices are never
+** negative here, so the shift stops at 0.
 */
 int luaH_getn (Table *t) {
   unsigned int j = t->sizearray;
   if (j > 0 && ttisnil(&t->array[j - 1])) {
     /* there is a boundary in the array part: (binary) search for it */
     unsigned int i = 0;
-    while (j - i >= 1) {
+    while (j - i > 1) {
       unsigned int m = (i+j)/2;
-      if (ttisnil(&t->array[m])) j = m;
-      else i = m + 1;
+      if (ttisnil(&t->array[m - 1])) j = m;
+      else i = m;
     }
     return i;
   }
   /* else must find a boundary in hash part */
   else if (isdummy(t))  /* hash part is empty? */
     return j;  /* that is easy... */
-  else return unbound_search(t, j); /* now j == 0 or t->array[t->sizearray-1] is not nil */
+  else return unbound_search(t, j);
 }
 
 
