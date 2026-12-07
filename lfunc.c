@@ -299,14 +299,15 @@ void luaF_freeproto (lua_State *L, Proto *f) {
 /*
 ** Look for n-th local variable at line 'line' in function 'func'.
 ** Returns NULL if not found.
+** base 0 mod: 'local_number' is 0 for the first active local.
 */
 const char *luaF_getlocalname (const Proto *f, int local_number, int pc) {
   int i;
   for (i = 0; i<f->sizelocvars && f->locvars[i].startpc <= pc; i++) {
     if (pc < f->locvars[i].endpc) {  /* is variable active? */
-      local_number--;
       if (local_number == 0)
         return getstr(f->locvars[i].varname);
+      local_number--;
     }
   }
   return NULL;  /* not found */

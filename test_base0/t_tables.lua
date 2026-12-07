@@ -66,15 +66,26 @@ T.describe('length operator', function()
     T.eq(#{'a'}, 1, "#{'a'}")
   end)
 
-  T.it('length with a hole below the boundary', function()
-    -- A hole anywhere inside the array makes the length unspecified in stock
-    -- Lua as well, so only the *first* element being nil is asserted here:
-    -- that is the one case where the boundary is pinned down on both sides.
+  T.it('length after removing the last element', function()
+    -- A hole anywhere but at the very end makes the length unspecified (in
+    -- stock Lua as well), so only the well-defined borders are asserted.
     local t = {}
     t[0] = 1; t[1] = 2; t[2] = 3
     T.eq(#t, 3, '#t dense')
-    t[1] = nil                       -- first hole
-    T.eq(#t, 1, '#t after clearing t[1]')
+    t[2] = nil                       -- remove the last element
+    T.eq(#t, 2, '#t after clearing t[2]')
+    t[2] = 3                         -- and put it back
+    T.eq(#t, 3, '#t after restoring t[2]')
+  end)
+
+  T.it('the length grows as [0] is filled in', function()
+    local u = {}
+    u[0] = 'a'
+    T.eq(#u, 1, '#u with only u[0]')
+    u[1] = 'b'
+    T.eq(#u, 2, '#u with u[0..1]')
+    u[2] = 'c'
+    T.eq(#u, 3, '#u with u[0..2]')
   end)
 
   T.it('trailing nil does not extend the length', function()

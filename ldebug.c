@@ -206,7 +206,8 @@ const char *luaG_findlocal (lua_State *L, CallInfo *ci, int n, StkId *pos) {
   }
   if (name == NULL) {  /* no 'standard' name? */
     StkId limit = (ci == L->ci) ? L->top.p : ci->next->func.p;
-    if (limit - base >= n && n > 0) {  /* is 'n' inside 'ci' stack? */
+    /* base 0 mod: slot 'n' holds the (n+1)-th local */
+    if (limit - base > n && n >= 0) {  /* is 'n' inside 'ci' stack? */
       /* generic name for any valid slot */
       name = isLua(ci) ? "(temporary)" : "(C temporary)";
     }
@@ -214,7 +215,7 @@ const char *luaG_findlocal (lua_State *L, CallInfo *ci, int n, StkId *pos) {
       return NULL;  /* no name */
   }
   if (pos)
-    *pos = base + (n - 1);
+    *pos = base + n;
   return name;
 }
 
@@ -505,7 +506,7 @@ static const char *kname (const Proto *p, int index, const char **name) {
 static const char *basicgetobjname (const Proto *p, int *ppc, int reg,
                                     const char **name) {
   int pc = *ppc;
-  *name = luaF_getlocalname(p, reg + 1, pc);
+  *name = luaF_getlocalname(p, reg, pc);  /* base 0 mod: registers are 0-based */
   if (*name)  /* is a local? */
     return strlocal;
   /* else try symbolic execution */

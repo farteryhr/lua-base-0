@@ -2,7 +2,7 @@
 ** test_base0/capi_test.c -- C API checks for the base-0 flavour.
 **
 ** The same file is compiled twice: once against this repository's lua55.lib
-** and once against a stock Lua 5.5.1.  Every "check" must pass on base-0 and
+** and once against a stock Lua 5.3.4.  Every "check" must pass on base-0 and
 ** (the whole point) fail on stock Lua; the "invariant" ones are expected to
 ** pass on both and document the parts that deliberately keep 1-based
 ** behaviour.
@@ -172,7 +172,10 @@ static void test_references (lua_State *L)
   r1 = luaL_ref(L, t);
   check(r1 == 1, "luaL_ref: the second reference is 1");
 
-  invariant(luaL_len(L, t) == 2, "the reference table has length 2");
+  /* the reference table holds exactly the two references: in stock Lua the
+  ** free-list header at index 1 is an extra element, so this is a base-0
+  ** check, not an invariant */
+  check(luaL_len(L, t) == 2, "the reference table has length 2");
 
   /* free the first one and take it again: it must come back as 0 */
   luaL_unref(L, t, r0);
@@ -183,8 +186,9 @@ static void test_references (lua_State *L)
             "LUA_REFNIL / LUA_NOREF are distinct negative sentinels");
   invariant(LUA_REFNIL != 0, "LUA_REFNIL is not 0 (0 is a reference now)");
 
+  /* 'nil' has a fixed reference in both flavours, but its value differs */
   lua_pushnil(L);
-  check(luaL_ref(L, t) == LUA_REFNIL, "luaL_ref(nil) returns the header's LUA_REFNIL");
+  check(luaL_ref(L, t) == LUA_REFNIL, "luaL_ref(nil) returns LUA_REFNIL");
 
   lua_pop(L, 1);   /* the reference table */
 }
@@ -299,13 +303,19 @@ static void test_error_positions (lua_State *L)
 {
   const char *msg;
   int base = lua_gettop(L);
+  int status;
 
-  /* runtime error on line 3 of the chunk -> 1-based line number 3 */
-  luaL_loadstring(L, "local x = 1\nlocal y = 2\nerror('boom')\n");
-  invariant(lua_pcall(L, 0, 0, 0) != LUA_OK, "the erroring chunk fails");
-  msg = lua_tostring(L, -1);
-  invariant(msg != NULL && strstr(msg, ":3:") != NULL,
-            "runtime errors report a 1-based line number (3)");
+  /* runtime error on line 3 of the chunk -> 1-based line number 3.
+  ** (The load result is checked before the call, so that a failed load
+  ** cannot leave junk on the stack for the following checks.) */
+  status = luaL_loadstring(L, "local x = 1\nlocal y = 2\nerror('boom')\n");
+  invariant(status == LUA_OK, "the erroring chunk loads");
+  if (status == LUA_OK) {
+    invariant(lua_pcall(L, 0, 0, 0) != LUA_OK, "the erroring chunk fails");
+    msg = lua_tostring(L, -1);
+    invariant(msg != NULL && strstr(msg, ":3:") != NULL,
+              "runtime errors report a 1-based line number (3)");
+  }
   lua_settop(L, base);
 
   /* syntax error on line 1 */
@@ -328,13 +338,17 @@ int main (void)
   }
   luaL_openlibs(L);
 
-  test_table_indexing(L);
-  test_registry_indices(L);
-  test_references(L);
-  test_upvalues(L);
-  test_locals(L);
-  test_stack_is_unchanged(L);
-  test_error_positions(L);
+  /* Each group starts from an empty stack: a failing check may leave extra
+  ** values behind (stock Lua takes different paths), and the following
+  ** groups must not inherit that. */
+  lua_settop(L, 0);  test_table_indexing(L);
+  lua_settop(L, 0);  test_registry_indices(L);
+  lua_settop(L, 0);  test_references(L);
+  lua_settop(L, 0);  test_upvalues(L);
+  lua_settop(L, 0);  test_locals(L);
+  lua_settop(L, 0);  test_stack_is_unchanged(L);
+  lua_settop(L, 0);  test_error_positions(L);
+  lua_settop(L, 0);
 
   lua_close(L);
 
@@ -347,3 +361,4 @@ int main (void)
   }
   return nfail == 0 ? 0 : 1;
 }
+

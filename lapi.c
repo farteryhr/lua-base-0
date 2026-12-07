@@ -71,12 +71,15 @@ static TValue *index2value (lua_State *L, int idx) {
   else if (idx == LUA_REGISTRYINDEX)
     return &G(L)->l_registry;
   else {  /* upvalues */
-    idx = LUA_REGISTRYINDEX - idx;
-    api_check(L, idx <= MAXUPVAL + 1, "upvalue index too large");
+    /* base 0 mod: 'lua_upvalueindex(i)' is 'LUA_REGISTRYINDEX - i - 1',
+       so the upvalue number is one less than the distance from the
+       registry index. */
+    idx = LUA_REGISTRYINDEX - idx - 1;
+    api_check(L, idx <= MAXUPVAL, "upvalue index too large");
     if (ttisCclosure(s2v(ci->func.p))) {  /* C closure? */
       CClosure *func = clCvalue(s2v(ci->func.p));
-      return (idx <= func->nupvalues) ? &func->upvalue[idx-1]
-                                      : &G(L)->nilvalue;
+      return (idx < func->nupvalues) ? &func->upvalue[idx]
+                                     : &G(L)->nilvalue;
     }
     else {  /* light C function or Lua function (through a hook)?) */
       api_check(L, ttislcf(s2v(ci->func.p)), "caller not a C function");
@@ -1372,12 +1375,13 @@ LUA_API void *lua_newuserdatauv (lua_State *L, size_t size, int nuvalue) {
 
 static const char *aux_upvalue (TValue *fi, int n, TValue **val,
                                 GCObject **owner) {
+  /* base 0 mod: 'n' is in [0, number of upvalues) */
   switch (ttypetag(fi)) {
     case LUA_VCCL: {  /* C closure */
       CClosure *f = clCvalue(fi);
-      if (!(cast_uint(n) - 1u < cast_uint(f->nupvalues)))
-        return NULL;  /* 'n' not in [1, f->nupvalues] */
-      *val = &f->upvalue[n-1];
+      if (!(cast_uint(n) < cast_uint(f->nupvalues)))
+        return NULL;  /* 'n' not in [0, f->nupvalues) */
+      *val = &f->upvalue[n];
       if (owner) *owner = obj2gco(f);
       return "";
     }
@@ -1385,11 +1389,11 @@ static const char *aux_upvalue (TValue *fi, int n, TValue **val,
       LClosure *f = clLvalue(fi);
       TString *name;
       Proto *p = f->p;
-      if (!(cast_uint(n) - 1u  < cast_uint(p->sizeupvalues)))
-        return NULL;  /* 'n' not in [1, p->sizeupvalues] */
-      *val = f->upvals[n-1]->v.p;
-      if (owner) *owner = obj2gco(f->upvals[n - 1]);
-      name = p->upvalues[n-1].name;
+      if (!(cast_uint(n) < cast_uint(p->sizeupvalues)))
+        return NULL;  /* 'n' not in [0, p->sizeupvalues) */
+      *val = f->upvals[n]->v.p;
+      if (owner) *owner = obj2gco(f->upvals[n]);
+      name = p->upvalues[n].name;
       return (name == NULL) ? "(no name)" : getstr(name);
     }
     default: return NULL;  /* not a closure */
@@ -1437,8 +1441,9 @@ static UpVal **getupvalref (lua_State *L, int fidx, int n, LClosure **pf) {
   api_check(L, ttisLclosure(fi), "Lua function expected");
   f = clLvalue(fi);
   if (pf) *pf = f;
-  if (1 <= n && n <= f->p->sizeupvalues)
-    return &f->upvals[n - 1];  /* get its upvalue pointer */
+  /* base 0 mod: upvalue numbers are in [0, sizeupvalues) */
+  if (0 <= n && n < f->p->sizeupvalues)
+    return &f->upvals[n];  /* get its upvalue pointer */
   else
     return (UpVal**)&nullup;
 }
@@ -1452,8 +1457,8 @@ LUA_API void *lua_upvalueid (lua_State *L, int fidx, int n) {
     }
     case LUA_VCCL: {  /* C closure */
       CClosure *f = clCvalue(fi);
-      if (1 <= n && n <= f->nupvalues)
-        return &f->upvalue[n - 1];
+      if (0 <= n && n < f->nupvalues)  /* base 0 mod */
+        return &f->upvalue[n];
       /* else */
     }  /* FALLTHROUGH */
     case LUA_VLCF:

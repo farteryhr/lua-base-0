@@ -75,8 +75,11 @@ T.describe('utf8.codepoint', function()
   end)
 
   T.it('out of range', function()
-    T.err(function() utf8.codepoint('abc', 4) end, 'out of range', 'start past the end')
-    T.err(function() utf8.codepoint('abc', 0, 4) end, 'out of range', 'end past the end')
+    -- 5.5 reports "out of bounds" where 5.4 said "out of range"
+    T.err(function() utf8.codepoint('abc', 4) end, 'out of bounds',
+          'start past the end')
+    T.err(function() utf8.codepoint('abc', 0, 4) end, 'out of bounds',
+          'end past the end')
   end)
 end)
 

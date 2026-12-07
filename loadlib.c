@@ -517,7 +517,7 @@ static const char *findfile (lua_State *L, const char *name,
                                            const char *pname,
                                            const char *dirsep) {
   const char *path;
-  lua_getfield(L, lua_upvalueindex(1), pname);
+  lua_getfield(L, lua_upvalueindex(0), pname);  /* base 0 mod: upvalue 0 */
   path = lua_tostring(L, -1);
   if (l_unlikely(path == NULL))
     luaL_error(L, "'package.%s' must be a string", pname);
@@ -619,13 +619,14 @@ static void findloader (lua_State *L, const char *name) {
   int i;
   luaL_Buffer msg;  /* to build error message */
   /* push 'package.searchers' to index 3 in the stack */
-  if (l_unlikely(lua_getfield(L, lua_upvalueindex(1), "searchers")
+  if (l_unlikely(lua_getfield(L, lua_upvalueindex(0), "searchers")
                  != LUA_TTABLE))
     luaL_error(L, "'package.searchers' must be a table");
   luaL_buffinit(L, &msg);
   luaL_addstring(&msg, "\n\t");  /* error-message prefix for first message */
   /*  iterate over available searchers to find a loader */
-  for (i = 1; ; i++) {
+  /* base 0 mod: the 'searchers' table is 0-based */
+  for (i = 0; ; i++) {
     if (l_unlikely(lua_rawgeti(L, 3, i) == LUA_TNIL)) {  /* no more searchers? */
       lua_pop(L, 1);  /* remove nil */
       luaL_buffsub(&msg, 2);  /* remove last prefix */
@@ -715,7 +716,7 @@ static void createsearcherstable (lua_State *L) {
   for (i=0; searchers[i] != NULL; i++) {
     lua_pushvalue(L, -2);  /* set 'package' as upvalue for all searchers */
     lua_pushcclosure(L, searchers[i], 1);
-    lua_rawseti(L, -2, i+1);
+    lua_rawseti(L, -2, i);  /* base 0 mod: searchers are 0-based */
   }
   lua_setfield(L, -2, "searchers");  /* put it in field 'searchers' */
 }

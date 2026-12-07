@@ -39,9 +39,15 @@
 ** Pseudo-indices
 ** (The stack size is limited to INT_MAX/2; we keep some free empty
 ** space after that to help overflow detection.)
+**
+** base 0 mod: upvalues are numbered from 0 everywhere. Both the upvalue
+** pseudo-indices ('lua_upvalueindex') and the upvalue APIs ('lua_getupvalue',
+** 'lua_setupvalue', 'lua_upvalueid', 'lua_upvaluejoin') count from 0, so
+** 'lua_upvalueindex(0)' is the same upvalue that 'lua_getupvalue(f, 0)'
+** returns.
 */
 #define LUA_REGISTRYINDEX	(-(INT_MAX/2 + 1000))
-#define lua_upvalueindex(i)	(LUA_REGISTRYINDEX - (i))
+#define lua_upvalueindex(i)	(LUA_REGISTRYINDEX - (i) - 1)
 
 
 /* thread status */
@@ -79,11 +85,14 @@ typedef struct lua_State lua_State;
 #define LUA_MINSTACK	20
 
 
-/* predefined values in the registry */
-/* index 1 is reserved for the reference mechanism */
-#define LUA_RIDX_GLOBALS	2
-#define LUA_RIDX_MAINTHREAD	3
-#define LUA_RIDX_LAST		3
+/*
+** predefined values in the registry
+** base 0 mod: the reserved slots start at 0. The reference mechanism uses
+** the key -1 (see 'luaL_ref'), so it no longer needs a slot here.
+*/
+#define LUA_RIDX_MAINTHREAD	0
+#define LUA_RIDX_GLOBALS	1
+#define LUA_RIDX_LAST		2
 
 
 /* type of numbers in Lua */

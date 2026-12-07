@@ -178,3 +178,4 @@ if ($null -ne $vanillaStatus -and $vanillaStatus -ne 0) {
     Write-Host '        and the stock Lua runs differ as expected'
 }
 exit 0
+

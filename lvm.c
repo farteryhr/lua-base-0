@@ -1924,6 +1924,11 @@ void luaV_execute (lua_State *L, CallInfo *ci) {
           lua_assert(GETARG_vB(i) == 0);
           luaH_resizearray(L, h, last);  /* preallocate it at once */
         }
+        /* base 0 mod: 'last' is one past the highest key of this batch, and
+        ** the array needs 'last' slots both with 0-based and with 1-based
+        ** keys; writing the values back to front from C-index 'last - 1'
+        ** down puts them in the keys 'last - 1', 'last - 2', ... and finally
+        ** the batch's first key at 'last - n'. */
         for (; n > 0; n--) {
           TValue *val = s2v(ra + n);
           obj2arr(h, last - 1, val);

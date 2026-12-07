@@ -85,9 +85,11 @@ LUALIB_API void *(luaL_alloc) (void *ud, void *ptr, size_t osize,
                                                     size_t nsize);
 
 
-/* predefined references */
-#define LUA_NOREF       (-2)
-#define LUA_REFNIL      (-1)
+/* predefined references
+** base 0 mod: references start at 0, and the free-list head lives at the
+** key -1, so the two sentinels must be smaller than -1. */
+#define LUA_NOREF       (-3)
+#define LUA_REFNIL      (-2)
 
 LUALIB_API int (luaL_ref) (lua_State *L, int t);
 LUALIB_API void (luaL_unref) (lua_State *L, int t, int ref);

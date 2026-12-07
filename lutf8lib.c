@@ -35,10 +35,11 @@
 
 /* from strlib */
 /* translate a relative string position: negative means back from end */
+/* base 0 mod: positions are 0-based, so a negative one is "len + pos" */
 static lua_Integer u_posrelat (lua_Integer pos, size_t len) {
   if (pos >= 0) return pos;
   else if (0u - (size_t)pos > len) return 0;
-  else return (lua_Integer)len + pos + 1;
+  else return (lua_Integer)len + pos;
 }
 
 
@@ -86,23 +87,24 @@ static const char *utf8_decode (const char *s, l_uint32 *val, int strict) {
 ** utf8len(s [, i [, j [, lax]]]) --> number of characters that
 ** start in the range [i,j], or nil + current position if 's' is not
 ** well formed in that interval
+** base 0 mod: in the range [i, j)
 */
 static int utflen (lua_State *L) {
   lua_Integer n = 0;  /* counter for the number of characters */
   size_t len;  /* string length in bytes */
   const char *s = luaL_checklstring(L, 1, &len);
-  lua_Integer posi = u_posrelat(luaL_optinteger(L, 2, 1), len);
-  lua_Integer posj = u_posrelat(luaL_optinteger(L, 3, -1), len);
+  lua_Integer posi = u_posrelat(luaL_optinteger(L, 2, 0), len);
+  lua_Integer posj = u_posrelat(luaL_optinteger(L, 3, (lua_Integer)len), len);
   int lax = lua_toboolean(L, 4);
-  luaL_argcheck(L, 1 <= posi && --posi <= (lua_Integer)len, 2,
+  luaL_argcheck(L, 0 <= posi && posi <= (lua_Integer)len, 2,
                    "initial position out of bounds");
-  luaL_argcheck(L, --posj < (lua_Integer)len, 3,
+  luaL_argcheck(L, posj <= (lua_Integer)len, 3,
                    "final position out of bounds");
-  while (posi <= posj) {
+  while (posi < posj) {
     const char *s1 = utf8_decode(s + posi, NULL, !lax);
     if (s1 == NULL) {  /* conversion error? */
       luaL_pushfail(L);  /* return fail ... */
-      lua_pushinteger(L, posi + 1);  /* ... and current position */
+      lua_pushinteger(L, posi);  /* ... and current (0-based) position */
       return 2;
     }
     posi = ct_diff2S(s1 - s);
@@ -116,25 +118,26 @@ static int utflen (lua_State *L) {
 /*
 ** codepoint(s, [i, [j [, lax]]]) -> returns codepoints for all
 ** characters that start in the range [i,j]
+** base 0 mod: in the range [i, j)
 */
 static int codepoint (lua_State *L) {
   size_t len;
   const char *s = luaL_checklstring(L, 1, &len);
-  lua_Integer posi = u_posrelat(luaL_optinteger(L, 2, 1), len);
-  lua_Integer pose = u_posrelat(luaL_optinteger(L, 3, posi), len);
+  lua_Integer posi = u_posrelat(luaL_optinteger(L, 2, 0), len);
+  lua_Integer pose = u_posrelat(luaL_optinteger(L, 3, posi + 1), len);
   int lax = lua_toboolean(L, 4);
   int n;
   const char *se;
-  luaL_argcheck(L, posi >= 1, 2, "out of bounds");
+  luaL_argcheck(L, posi >= 0, 2, "out of bounds");
   luaL_argcheck(L, pose <= (lua_Integer)len, 3, "out of bounds");
-  if (posi > pose) return 0;  /* empty interval; return no values */
+  if (posi >= pose) return 0;  /* empty interval; return no values */
   if (pose - posi >= INT_MAX)  /* (lua_Integer -> int) overflow? */
     return luaL_error(L, "string slice too long");
-  n = (int)(pose -  posi) + 1;  /* upper bound for number of returns */
+  n = (int)(pose - posi);  /* upper bound for number of returns */
   luaL_checkstack(L, n, "string slice too long");
   n = 0;  /* count the number of returns */
   se = s + pose;  /* string end */
-  for (s += posi - 1; s < se;) {
+  for (s += posi; s < se;) {
     l_uint32 code;
     s = utf8_decode(s, &code, !lax);
     if (s == NULL)
@@ -177,14 +180,16 @@ static int utfchar (lua_State *L) {
 /*
 ** offset(s, n, [i])  -> indices where n-th character counting from
 **   position 'i' starts and ends; 0 means character at 'i'.
+** base 0 mod: positions are 0-based and the ends are half-open, so
+** 0 means the current character and 1 the next one.
 */
 static int byteoffset (lua_State *L) {
   size_t len;
   const char *s = luaL_checklstring(L, 1, &len);
   lua_Integer n  = luaL_checkinteger(L, 2);
-  lua_Integer posi = (n >= 0) ? 1 : cast_st2S(len) + 1;
+  lua_Integer posi = (n >= 0) ? 0 : cast_st2S(len);
   posi = u_posrelat(luaL_optinteger(L, 3, posi), len);
-  luaL_argcheck(L, 1 <= posi && --posi <= (lua_Integer)len, 3,
+  luaL_argcheck(L, 0 <= posi && posi <= (lua_Integer)len, 3,
                    "position out of bounds");
   if (n == 0) {
     /* find beginning of current byte sequence */
@@ -202,7 +207,8 @@ static int byteoffset (lua_State *L) {
       }
     }
     else {
-      n--;  /* do not move for 1st character */
+      /* base 0 mod: 'n == 0' already means "the current character", so
+      ** there is no "do not move for the 1st character" step here. */
       while (n > 0 && posi < (lua_Integer)len) {
         do {  /* find beginning of next character */
           posi++;
@@ -215,7 +221,7 @@ static int byteoffset (lua_State *L) {
     luaL_pushfail(L);
     return 1;
   }
-  lua_pushinteger(L, posi + 1);  /* initial position */
+  lua_pushinteger(L, posi);  /* initial (0-based) position */
   if ((s[posi] & 0x80) != 0) {  /* multi-byte character? */
     if (iscont(s[posi]))
       return luaL_error(L, "initial position is a continuation byte");
@@ -231,18 +237,25 @@ static int byteoffset (lua_State *L) {
 static int iter_aux (lua_State *L, int strict) {
   size_t len;
   const char *s = luaL_checklstring(L, 1, &len);
-  lua_Unsigned n = (lua_Unsigned)lua_tointeger(L, 2);
-  if (n < len) {
-    while (iscontp(s + n)) n++;  /* go to next character */
+  /* base 0 mod: the control value is the (0-based) position of the last
+  ** character returned, and -1 means "before the first one". (Stock Lua
+  ** stores the 1-based position here; 5.5.1 reads it as unsigned, so the
+  ** signed type below is needed to recognize the initial -1.) */
+  lua_Integer n = (lua_Integer)lua_tointeger(L, 2);
+  if (n < 0)  /* first iteration? */
+    n = 0;  /* start from here */
+  else if (n < (lua_Integer)len) {
+    n++;  /* skip current byte */
+    while (iscontp(s + n)) n++;  /* and its continuations */
   }
-  if (n >= len)  /* (also handles original 'n' being negative) */
-    return 0;  /* no more codepoints */
+  if (n >= (lua_Integer)len)  /* no more codepoints */
+    return 0;
   else {
     l_uint32 code;
     const char *next = utf8_decode(s + n, &code, strict);
     if (next == NULL || iscontp(next))
       return luaL_error(L, MSGInvalid);
-    lua_pushinteger(L, l_castU2S(n + 1));
+    lua_pushinteger(L, l_castU2S(n));  /* base 0 mod: 0-based position */
     lua_pushinteger(L, l_castU2S(code));
     return 2;
   }
@@ -264,7 +277,9 @@ static int iter_codes (lua_State *L) {
   luaL_argcheck(L, !iscontp(s), 1, MSGInvalid);
   lua_pushcfunction(L, lax ? iter_auxlax : iter_auxstrict);
   lua_pushvalue(L, 1);
-  lua_pushinteger(L, 0);
+  /* base 0 mod: the control variable is the (0-based) position of the
+  ** last character returned, so the loop starts at -1. */
+  lua_pushinteger(L, -1);
   return 3;
 }
 

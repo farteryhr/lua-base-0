@@ -194,9 +194,8 @@ static void init_registry (lua_State *L, global_State *g) {
   Table *registry = luaH_new(L);
   sethvalue(L, &g->l_registry, registry);
   luaH_resize(L, registry, LUA_RIDX_LAST, 0);
-  /* registry[1] = false */
-  setbfvalue(&aux);
-  luaH_setint(L, registry, 1, &aux);
+  /* base 0 mod: no 'false' at index 1 anymore; the reference mechanism
+  ** keeps its free-list head at the key -1 (see 'luaL_ref'). */
   /* registry[LUA_RIDX_MAINTHREAD] = L */
   setthvalue(L, &aux, L);
   luaH_setint(L, registry, LUA_RIDX_MAINTHREAD, &aux);

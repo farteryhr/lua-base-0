@@ -47,20 +47,19 @@ static int str_len (lua_State *L) {
 
 /*
 ** translate a relative initial string position
-** (negative means back from end): clip result to [1, inf).
+** (negative means back from end): clip result to [0, inf).
 ** The length of any string in Lua must fit in a lua_Integer,
 ** so there are no overflows in the casts.
 ** The inverted comparison avoids a possible overflow
 ** computing '-pos'.
+** base 0 mod: positions are 0-based, so the neutral value is 0 (not 1).
 */
 static size_t posrelatI (lua_Integer pos, size_t len) {
-  if (pos > 0)
+  if (pos >= 0)
     return (size_t)pos;
-  else if (pos == 0)
-    return 1;
   else if (pos < -(lua_Integer)len)  /* inverted comparison */
-    return 1;  /* clip to 1 */
-  else return len + (size_t)pos + 1;
+    return 0;  /* clip to 0 */
+  else return len + (size_t)pos;
 }
 
 
@@ -68,6 +67,9 @@ static size_t posrelatI (lua_Integer pos, size_t len) {
 ** Gets an optional ending string position from argument 'arg',
 ** with default value 'def'.
 ** Negative means back from end: clip result to [0, len]
+** base 0 mod: the result is an *exclusive* end, so a negative position
+** also counts from the end without the "+ 1" that stock Lua needs (there
+** "len + pos + 1" is the 1-based index of the same byte).
 */
 static size_t getendpos (lua_State *L, int arg, lua_Integer def,
                          size_t len) {
@@ -78,7 +80,7 @@ static size_t getendpos (lua_State *L, int arg, lua_Integer def,
     return (size_t)pos;
   else if (pos < -(lua_Integer)len)
     return 0;
-  else return len + (size_t)pos + 1;
+  else return len + (size_t)pos;
 }
 
 
@@ -86,9 +88,11 @@ static int str_sub (lua_State *L) {
   size_t l;
   const char *s = luaL_checklstring(L, 1, &l);
   size_t start = posrelatI(luaL_checkinteger(L, 2), l);
-  size_t end = getendpos(L, 3, -1, l);
-  if (start <= end)
-    lua_pushlstring(L, s + start - 1, (end - start) + 1);
+  size_t end = getendpos(L, 3, (lua_Integer)l, l);  /* default end is #s */
+  /* base 0 mod: the range [start, end) may be empty, and the result is
+  ** the substring of the bytes 'start' up to but not including 'end'. */
+  if (start < end)
+    lua_pushlstring(L, s + start, end - start);
   else lua_pushliteral(L, "");
   return 1;
 }
@@ -166,17 +170,21 @@ static int str_rep (lua_State *L) {
 static int str_byte (lua_State *L) {
   size_t l;
   const char *s = luaL_checklstring(L, 1, &l);
-  lua_Integer pi = luaL_optinteger(L, 2, 1);
+  lua_Integer pi = luaL_optinteger(L, 2, 0);  /* base 0 mod: first byte is 0 */
   size_t posi = posrelatI(pi, l);
-  size_t pose = getendpos(L, 3, pi, l);
+  /* base 0 mod: the default end is one past the resolved start (not one
+  ** past the raw argument, which may be negative). */
+  size_t pose = getendpos(L, 3, (lua_Integer)posi + 1, l);
   int n, i;
-  if (posi > pose) return 0;  /* empty interval; return no values */
+  /* base 0 mod: the interval is [posi, pose), so it is empty when
+  ** 'posi >= pose' and holds 'pose - posi' bytes. */
+  if (posi >= pose) return 0;  /* empty interval; return no values */
   if (l_unlikely(pose - posi >= (size_t)INT_MAX))  /* arithmetic overflow? */
     return luaL_error(L, "string slice too long");
-  n = (int)(pose -  posi) + 1;
+  n = (int)(pose - posi);
   luaL_checkstack(L, n, "string slice too long");
   for (i=0; i<n; i++)
-    lua_pushinteger(L, cast_uchar(s[posi + cast_uint(i) - 1]));
+    lua_pushinteger(L, cast_uchar(s[posi + cast_uint(i)]));
   return n;
 }
 
@@ -715,8 +723,9 @@ static ptrdiff_t get_onecapture (MatchState *ms, int i, const char *s,
     if (l_unlikely(capl == CAP_UNFINISHED))
       luaL_error(ms->L, "unfinished capture");
     else if (capl == CAP_POSITION)
+      /* base 0 mod: a position capture is a 0-based byte offset */
       lua_pushinteger(ms->L,
-          ct_diff2S(ms->capture[i].init - ms->src_init) + 1);
+          ct_diff2S(ms->capture[i].init - ms->src_init));
     return capl;
   }
 }
@@ -783,7 +792,8 @@ static int str_find_aux (lua_State *L, int find) {
   size_t ls, lp;
   const char *s = luaL_checklstring(L, 1, &ls);
   const char *p = luaL_checklstring(L, 2, &lp);
-  size_t init = posrelatI(luaL_optinteger(L, 3, 1), ls) - 1;
+  /* base 0 mod: the initial position is a byte offset, already 0-based */
+  size_t init = posrelatI(luaL_optinteger(L, 3, 0), ls);
   if (init > ls) {  /* start after string's end? */
     luaL_pushfail(L);  /* cannot find anything */
     return 1;
@@ -793,8 +803,8 @@ static int str_find_aux (lua_State *L, int find) {
     /* do a plain search */
     const char *s2 = lmemfind(s + init, ls - init, p, lp);
     if (s2) {
-      lua_pushinteger(L, ct_diff2S(s2 - s) + 1);
-      lua_pushinteger(L, cast_st2S(ct_diff2sz(s2 - s) + lp));
+      lua_pushinteger(L, ct_diff2S(s2 - s));  /* base 0 mod: start */
+      lua_pushinteger(L, cast_st2S(ct_diff2sz(s2 - s) + lp));  /* one past */
       return 2;
     }
   }
@@ -811,8 +821,8 @@ static int str_find_aux (lua_State *L, int find) {
       reprepstate(&ms);
       if ((res=match(&ms, s1, p)) != NULL) {
         if (find) {
-          lua_pushinteger(L, ct_diff2S(s1 - s) + 1);  /* start */
-          lua_pushinteger(L, ct_diff2S(res - s));   /* end */
+          lua_pushinteger(L, ct_diff2S(s1 - s));  /* base 0 mod: start */
+          lua_pushinteger(L, ct_diff2S(res - s));   /* end (exclusive) */
           return push_captures(&ms, NULL, 0) + 2;
         }
         else
@@ -845,7 +855,8 @@ typedef struct GMatchState {
 
 
 static int gmatch_aux (lua_State *L) {
-  GMatchState *gm = (GMatchState *)lua_touserdata(L, lua_upvalueindex(3));
+  /* base 0 mod: the userdata is upvalue 2 (the closure has 3 upvalues) */
+  GMatchState *gm = (GMatchState *)lua_touserdata(L, lua_upvalueindex(2));
   const char *src;
   gm->ms.L = L;
   for (src = gm->src; src <= gm->ms.src_end; src++) {
@@ -864,7 +875,8 @@ static int gmatch (lua_State *L) {
   size_t ls, lp;
   const char *s = luaL_checklstring(L, 1, &ls);
   const char *p = luaL_checklstring(L, 2, &lp);
-  size_t init = posrelatI(luaL_optinteger(L, 3, 1), ls) - 1;
+  /* base 0 mod: the initial position is a 0-based byte offset */
+  size_t init = posrelatI(luaL_optinteger(L, 3, 0), ls);
   GMatchState *gm;
   lua_settop(L, 2);  /* keep strings on closure to avoid being collected */
   gm = (GMatchState *)lua_newuserdatauv(L, sizeof(GMatchState), 0);
@@ -1780,7 +1792,8 @@ static int str_unpack (lua_State *L) {
   const char *fmt = luaL_checkstring(L, 1);
   size_t ld;
   const char *data = luaL_checklstring(L, 2, &ld);
-  size_t pos = posrelatI(luaL_optinteger(L, 3, 1), ld) - 1;
+  /* base 0 mod: 'pos' is a 0-based byte offset into 'data' */
+  size_t pos = posrelatI(luaL_optinteger(L, 3, 0), ld);
   int n = 0;  /* number of results */
   luaL_argcheck(L, pos <= ld, 3, "initial position out of string");
   initheader(L, &h);
@@ -1846,7 +1859,8 @@ static int str_unpack (lua_State *L) {
     }
     pos += size;
   }
-  lua_pushinteger(L, cast_st2S(pos) + 1);  /* next position */
+  /* base 0 mod: the next 0-based position, not the next 1-based one */
+  lua_pushinteger(L, cast_st2S(pos));  /* next position */
   return n + 1;
 }
 

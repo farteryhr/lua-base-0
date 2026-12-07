@@ -695,10 +695,18 @@ LUALIB_API char *luaL_buffinitsize (lua_State *L, luaL_Buffer *B, size_t sz) {
 */
 
 /*
-** The previously freed references form a linked list: t[1] is the index
-** of a first free index, t[t[1]] is the index of the second element,
-** etc. A zero signals the end of the list.
+** The previously freed references form a linked list: t[freelist] is the
+** index of a first free index, t[t[freelist]] is the index of the second
+** element, etc. 'REFEND' signals the end of the list.
+** base 0 mod: references start at 0, so the free-list header needs a key
+** that no reference can take (-1) *and* an end marker that no reference
+** can take either: in stock Lua a zero marks the end, but zero is a
+** perfectly good reference here.
 */
+#define freelist	(-1)
+#define REFEND		(-1)
+
+
 LUALIB_API int luaL_ref (lua_State *L, int t) {
   int ref;
   if (lua_isnil(L, -1)) {
@@ -706,21 +714,21 @@ LUALIB_API int luaL_ref (lua_State *L, int t) {
     return LUA_REFNIL;  /* 'nil' has a unique fixed reference */
   }
   t = lua_absindex(L, t);
-  if (lua_rawgeti(L, t, 1) == LUA_TNUMBER)  /* already initialized? */
-    ref = (int)lua_tointeger(L, -1);  /* ref = t[1] */
+  if (lua_rawgeti(L, t, freelist) == LUA_TNUMBER)  /* already initialized? */
+    ref = (int)lua_tointeger(L, -1);  /* ref = t[freelist] */
   else {  /* first access */
     lua_assert(!lua_toboolean(L, -1));  /* must be nil or false */
-    ref = 0;  /* list is empty */
-    lua_pushinteger(L, 0);  /* initialize as an empty list */
-    lua_rawseti(L, t, 1);  /* ref = t[1] = 0 */
+    ref = REFEND;  /* list is empty */
+    lua_pushinteger(L, REFEND);  /* initialize as an empty list */
+    lua_rawseti(L, t, freelist);  /* ref = t[freelist] = REFEND */
   }
   lua_pop(L, 1);  /* remove element from stack */
-  if (ref != 0) {  /* any free element? */
+  if (ref != REFEND) {  /* any free element? */
     lua_rawgeti(L, t, ref);  /* remove it from list */
-    lua_rawseti(L, t, 1);  /* (t[1] = t[ref]) */
+    lua_rawseti(L, t, freelist);  /* (t[freelist] = t[ref]) */
   }
   else  /* no free elements */
-    ref = (int)lua_rawlen(L, t) + 1;  /* get a new reference */
+    ref = (int)lua_rawlen(L, t);  /* base 0 mod: a new reference is #t */
   lua_rawseti(L, t, ref);
   return ref;
 }
@@ -729,11 +737,11 @@ LUALIB_API int luaL_ref (lua_State *L, int t) {
 LUALIB_API void luaL_unref (lua_State *L, int t, int ref) {
   if (ref >= 0) {
     t = lua_absindex(L, t);
-    lua_rawgeti(L, t, 1);
+    lua_rawgeti(L, t, freelist);
     lua_assert(lua_isinteger(L, -1));
-    lua_rawseti(L, t, ref);  /* t[ref] = t[1] */
+    lua_rawseti(L, t, ref);  /* t[ref] = t[freelist] */
     lua_pushinteger(L, ref);
-    lua_rawseti(L, t, 1);  /* t[1] = ref */
+    lua_rawseti(L, t, freelist);  /* t[freelist] = ref */
   }
 }
 

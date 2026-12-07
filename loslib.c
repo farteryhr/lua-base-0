@@ -231,14 +231,17 @@ static void setboolfield (lua_State *L, const char *key, int value) {
 ** Set all fields from structure 'tm' in the table on top of the stack
 */
 static void setallfields (lua_State *L, struct tm *stm) {
+  /* base 0 mod: 'month' (0..11), 'wday' (0..6, Sunday is 0) and 'yday'
+  ** (0..365) are 0-based; 'year', 'day', 'hour', 'min' and 'sec' keep
+  ** their usual meaning. */
   setfield(L, "year", stm->tm_year, 1900);
-  setfield(L, "month", stm->tm_mon, 1);
+  setfield(L, "month", stm->tm_mon, 0);
   setfield(L, "day", stm->tm_mday, 0);
   setfield(L, "hour", stm->tm_hour, 0);
   setfield(L, "min", stm->tm_min, 0);
   setfield(L, "sec", stm->tm_sec, 0);
-  setfield(L, "yday", stm->tm_yday, 1);
-  setfield(L, "wday", stm->tm_wday, 1);
+  setfield(L, "yday", stm->tm_yday, 0);
+  setfield(L, "wday", stm->tm_wday, 0);
   setboolfield(L, "isdst", stm->tm_isdst);
 }
 
@@ -354,7 +357,7 @@ static int os_time (lua_State *L) {
     luaL_checktype(L, 1, LUA_TTABLE);
     lua_settop(L, 1);  /* make sure table is at the top */
     ts.tm_year = getfield(L, "year", -1, 1900);
-    ts.tm_mon = getfield(L, "month", -1, 1);
+    ts.tm_mon = getfield(L, "month", -1, 0);  /* base 0 mod */
     ts.tm_mday = getfield(L, "day", -1, 0);
     ts.tm_hour = getfield(L, "hour", 12, 0);
     ts.tm_min = getfield(L, "min", 0, 0);

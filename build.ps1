@@ -2,7 +2,7 @@
 #
 # Usage:
 #   .\build.ps1                       # build this repo (base-0 flavour) into .\build
-#   .\build.ps1 -Src <dir> -Out <dir> # build another Lua source tree (e.g. vanilla 5.5.1)
+#   .\build.ps1 -Src <dir> -Out <dir> # build another Lua source tree (e.g. vanilla 5.3.4)
 #
 # The build is driven through a generated batch file, because vcvars*.bat
 # cannot be sourced from PowerShell.  Note that PowerShell's default execution
@@ -67,3 +67,4 @@ Set-Content -Path $bat -Value ($lines -join "`r`n") -Encoding ASCII
 if ($LASTEXITCODE -ne 0) { throw "build failed (see $bat)" }
 
 Get-ChildItem $Out -Filter '*.exe' | Select-Object Name, Length
+

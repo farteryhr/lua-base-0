@@ -582,7 +582,8 @@ static lua_Unsigned project (lua_Unsigned ran, lua_Unsigned n,
 static int math_random (lua_State *L) {
   lua_Integer low, up;
   lua_Unsigned p;
-  RanState *state = (RanState *)lua_touserdata(L, lua_upvalueindex(1));
+  int inclusive = 0;
+  RanState *state = (RanState *)lua_touserdata(L, lua_upvalueindex(0));
   Rand64 rv = nextrand(state->s);  /* next pseudo-random value */
   switch (lua_gettop(L)) {  /* check number of arguments */
     case 0: {  /* no arguments */
@@ -590,25 +591,36 @@ static int math_random (lua_State *L) {
       return 1;
     }
     case 1: {  /* only upper limit */
-      low = 1;
+      /* base 0 mod: the single argument is a count-like bound, so the
+      ** interval is [0, up). */
+      low = 0;
       up = luaL_checkinteger(L, 1);
-      if (up == 0) {  /* single 0 as argument? */
-        lua_pushinteger(L, l_castU2S(I2UInt(rv)));  /* full random integer */
-        return 1;
-      }
       break;
     }
     case 2: {  /* lower and upper limits */
       low = luaL_checkinteger(L, 1);
       up = luaL_checkinteger(L, 2);
+      inclusive = 1;
       break;
     }
     default: return luaL_error(L, "wrong number of arguments");
   }
-  /* random integer in the interval [low, up] */
-  luaL_argcheck(L, low <= up, 1, "interval is empty");
-  /* project random integer into the interval [0, up - low] */
-  p = project(I2UInt(rv), l_castS2U(up) - l_castS2U(low), state);
+  /*
+  ** random integer in the interval [low, up]
+  ** base 0 mod: with one argument the range is [0, up), because that
+  ** argument is then a count-like bound; with two arguments it is the
+  ** closed range [low, up], which makes 'math.random(a, b)' agree with the
+  ** (inclusive) numeric 'for'. 'inclusive' remembers which applies.
+  */
+  luaL_argcheck(L, low < up || (inclusive == 1 && low == up), 1,
+                   "interval is empty");
+  /*
+  ** project the random integer into [0, up - low] (closed range) or into
+  ** [0, up - low - 1] (half-open one), then shift it by 'low'.
+  */
+  p = project(I2UInt(rv),
+              l_castS2U(up) - l_castS2U(low) - (inclusive == 0 ? 1u : 0u),
+              state);
   lua_pushinteger(L, l_castU2S(p + l_castS2U(low)));
   return 1;
 }
@@ -629,7 +641,7 @@ static void setseed (lua_State *L, Rand64 *state,
 
 
 static int math_randomseed (lua_State *L) {
-  RanState *state = (RanState *)lua_touserdata(L, lua_upvalueindex(1));
+  RanState *state = (RanState *)lua_touserdata(L, lua_upvalueindex(0));
   lua_Unsigned n1, n2;
   if (lua_isnone(L, 1)) {
     n1 = luaL_makeseed(L);  /* "random" seed */

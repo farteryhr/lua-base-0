@@ -72,7 +72,8 @@ static int luaB_coresume (lua_State *L) {
 
 
 static int luaB_auxwrap (lua_State *L) {
-  lua_State *co = lua_tothread(L, lua_upvalueindex(1));
+  /* base 0 mod: the coroutine is upvalue 0 */
+  lua_State *co = lua_tothread(L, lua_upvalueindex(0));
   int r = auxresume(L, co, lua_gettop(L));
   if (l_unlikely(r < 0)) {  /* error? */
     int stat = lua_status(co);

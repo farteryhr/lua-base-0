@@ -300,6 +300,8 @@ static int luaB_pairs (lua_State *L) {
 
 /*
 ** Traversal function for 'ipairs'
+** base 0 mod: the control variable holds the index of the value returned
+** last time; the next call moves it up by one.
 */
 static int ipairsaux (lua_State *L) {
   lua_Integer i = luaL_checkinteger(L, 2);
@@ -310,14 +312,14 @@ static int ipairsaux (lua_State *L) {
 
 
 /*
-** 'ipairs' function. Returns 'ipairsaux', given "table", 0.
+** 'ipairs' function. Returns 'ipairsaux', given "table", -1.
 ** (The given "table" may not be a table.)
 */
 static int luaB_ipairs (lua_State *L) {
   luaL_checkany(L, 1);
   lua_pushcfunction(L, ipairsaux);  /* iteration function */
   lua_pushvalue(L, 1);  /* state */
-  lua_pushinteger(L, 0);  /* initial value */
+  lua_pushinteger(L, -1);  /* initial value (one before the first index) */
   return 3;
 }
 
@@ -326,7 +328,7 @@ static int load_aux (lua_State *L, int status, int envidx) {
   if (l_likely(status == LUA_OK)) {
     if (envidx != 0) {  /* 'env' parameter? */
       lua_pushvalue(L, envidx);  /* environment for loaded function */
-      if (!lua_setupvalue(L, -2, 1))  /* set it as 1st upvalue */
+      if (!lua_setupvalue(L, -2, 0))  /* base 0 mod: set it as upvalue 0 */
         lua_pop(L, 1);  /* remove 'env' if not used by previous call */
     }
     return 1;
@@ -441,15 +443,17 @@ static int luaB_assert (lua_State *L) {
 static int luaB_select (lua_State *L) {
   int n = lua_gettop(L);
   if (lua_type(L, 1) == LUA_TSTRING && *lua_tostring(L, 1) == '#') {
-    lua_pushinteger(L, n-1);
+    lua_pushinteger(L, n-1);  /* base 0 mod: a count, unchanged */
     return 1;
   }
   else {
+    /* base 0 mod: the index is 0-based and the arguments are the values
+       from slot 2 on, so slot 'i + 2' is the (i+1)-th extra argument. */
     lua_Integer i = luaL_checkinteger(L, 1);
-    if (i < 0) i = n + i;
-    else if (i > n) i = n;
-    luaL_argcheck(L, 1 <= i, 1, "index out of range");
-    return n - (int)i;
+    if (i < 0) i = n - 1 + i;
+    else if (i >= n) i = n - 1;
+    luaL_argcheck(L, 0 <= i, 1, "index out of range");
+    return n - (int)i - 1;
   }
 }
 

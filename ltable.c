@@ -304,31 +304,35 @@ static const TValue *getgeneric (Table *t, const TValue *key, int deadok) {
 
 
 /*
-** Return the index 'k' (converted to an unsigned) if it is inside
-** the range [1, limit].
+** Return the index 'k' (converted to an unsigned) plus one if it is
+** inside the range [0, limit - 1], or zero otherwise.
+** The "+ 1" keeps zero as the "not inside" answer, which the callers
+** rely on; 'l_castS2U' maps negative values to large unsigned ones, so
+** they are rejected too.
+** base 0 mod: the array part holds the keys [0, limit), not [1, limit].
 */
-static unsigned checkrange (lua_Integer k, unsigned limit) {
-  return (l_castS2U(k) - 1u < limit) ? cast_uint(k) : 0;
+static unsigned checkrange0 (lua_Integer k, unsigned limit) {
+  return (l_castS2U(k) < limit) ? cast_uint(k) + 1u : 0;
 }
 
 
 /*
-** Return the index 'k' if 'k' is an appropriate key to live in the
-** array part of a table, 0 otherwise.
+** Return the index 'k' plus one if 'k' is an appropriate key to live in
+** the array part of a table, 0 otherwise.
 */
-#define arrayindex(k)	checkrange(k, MAXASIZE)
+#define arrayindex(k)	checkrange0(k, MAXASIZE)
 
 
 /*
 ** Check whether an integer key is in the array part of a table and
-** return its index there, or zero.
+** return its index there plus one, or zero.
 */
-#define ikeyinarray(t,k)	checkrange(k, t->asize)
+#define ikeyinarray(t,k)	checkrange0(k, t->asize)
 
 
 /*
 ** Check whether a key is in the array part of a table and return its
-** index there, or zero.
+** index there plus one, or zero.
 */
 static unsigned keyinarray (Table *t, const TValue *key) {
   return (ttisinteger(key)) ? ikeyinarray(t, ivalue(key)) : 0;
@@ -346,7 +350,7 @@ static unsigned findindex (lua_State *L, Table *t, TValue *key,
   if (ttisnil(key)) return 0;  /* first iteration */
   i = keyinarray(t, key);
   if (i != 0)  /* is 'key' inside array part? */
-    return i;  /* yes; that's the index */
+    return i;  /* yes; that's the index (plus one) */
   else {
     const TValue *n = getgeneric(t, key, 1);
     if (l_unlikely(isabstkey(n)))
@@ -364,7 +368,7 @@ int luaH_next (lua_State *L, Table *t, StkId key) {
   for (; i < asize; i++) {  /* try first array part */
     lu_byte tag = *getArrTag(t, i);
     if (!tagisempty(tag)) {  /* a non-empty entry? */
-      setivalue(s2v(key), cast_int(i) + 1);
+      setivalue(s2v(key), cast_int(i));  /* base 0 mod: key is the C index */
       farr2val(t, i, tag, s2v(key + 1));
       return 1;
     }
@@ -415,8 +419,11 @@ static void newcheckedkey (Table *t, const TValue *key, TValue *value);
 ** 'na' is the number of *array indices* in the table (see 'arrayindex').
 ** 'deleted' is true if there are deleted nodes in the hash part.
 ** 'nums' is a "count array" where 'nums[i]' is the number of integer
-** keys between 2^(i - 1) + 1 and 2^i. Note that 'na' is the summation
+** keys in [2^(i - 1), 2^i - 1]. Note that 'na' is the summation
 ** of 'nums'.
+** base 0 mod: the slices are shifted down by one, so slice 'i' now is
+** [2^(i - 1), 2^i - 1] (with 2^(-1) taken as 0) instead of
+** [2^(i - 1) + 1, 2^i].
 */
 typedef struct {
   unsigned total;
@@ -470,13 +477,19 @@ static unsigned computesizes (Counters *ct) {
 static void countint (lua_Integer key, Counters *ct) {
   unsigned int k = arrayindex(key);
   if (k != 0) {  /* is 'key' an array index? */
-    ct->nums[luaO_ceillog2(k)]++;  /* count as such */
+    /* base 0 mod: 'k' is the key plus one, which is exactly the array size
+    ** that the key needs; 'luaO_ceillog2(k)' thus names the same slice as
+    ** in stock Lua (the slices are [2^(i-1) + 1, 2^i] in the shifted
+    ** coordinate q = key + 1). */
+    ct->nums[luaO_ceillog2(k)]++;
     ct->na++;
   }
 }
 
 
 l_sinline int arraykeyisempty (const Table *t, unsigned key) {
+  /* 'key' is the (shifted) array position of a table key, i.e. the key
+     itself plus one; that is also the C-index used by 'getArrTag'. */
   int tag = *getArrTag(t, key - 1);
   return tagisempty(tag);
 }
@@ -484,12 +497,15 @@ l_sinline int arraykeyisempty (const Table *t, unsigned key) {
 
 /*
 ** Count keys in array part of table 't'.
+** base 0 mod: this function is unchanged. 'arraykeyisempty' receives the
+** *shifted* position, which is exactly the stock Lua array index for the
+** same key, so the slice arithmetic below still lines up.
 */
 static void numusearray (const Table *t, Counters *ct) {
   int lg;
   unsigned int ttlg;  /* 2^lg */
   unsigned int ause = 0;  /* summation of 'nums' */
-  unsigned int i = 1;  /* index to traverse all array keys */
+  unsigned int i = 1;  /* 1-based cursor to traverse all array keys */
   unsigned int asize = t->asize;
   /* traverse each slice */
   for (lg = 0, ttlg = 1; lg <= MAXABITS; lg++, ttlg *= 2) {
@@ -500,7 +516,7 @@ static void numusearray (const Table *t, Counters *ct) {
       if (i > lim)
         break;  /* no more elements to count */
     }
-    /* count elements in range (2^(lg - 1), 2^lg] */
+    /* count elements in range [2^(lg - 1), 2^lg - 1] */
     for (; i <= lim; i++) {
       if (!arraykeyisempty(t, i))
         lc++;
@@ -679,7 +695,7 @@ static void reinsertOldSlice (Table *t, unsigned oldasize,
     lu_byte tag = *getArrTag(t, i);
     if (!tagisempty(tag)) {  /* a non-empty entry? */
       TValue key, aux;
-      setivalue(&key, l_castU2S(i) + 1);  /* make the key */
+      setivalue(&key, l_castU2S(i));  /* base 0 mod: key is the C index */
       farr2val(t, i, tag, &aux);  /* copy value into 'aux' */
       insertkey(t, &key, &aux);  /* insert entry into the hash part */
     }
@@ -1220,7 +1236,7 @@ void luaH_setint (lua_State *L, Table *t, lua_Integer key, TValue *value) {
 
 /*
 ** Try to find a boundary in the hash part of table 't'. From the
-** caller, we know that 'asize + 1' is present. We want to find a larger
+** caller, we know that 'asize' is present. We want to find a larger
 ** key that is absent from the table, so that we can do a binary search
 ** between the two keys to find a boundary. We keep doubling 'j' until
 ** we get an absent index.  If the doubling would overflow, we try
@@ -1235,9 +1251,12 @@ void luaH_setint (lua_State *L, Table *t, lua_Integer key, TValue *value) {
 ** the state's seed as a source of randomness. For the first probe,
 ** we "randomly double" 'i' by adding to it a random number roughly its
 ** width.
+** base 0 mod: keys are shifted down by one with respect to stock Lua, so
+** the walk starts at 'asize' (the first key in the hash part) instead of
+** 'asize + 1'.
 */
 static lua_Unsigned hash_search (lua_State *L, Table *t, unsigned asize) {
-  lua_Unsigned i = asize + 1;  /* caller ensures t[i] is present */
+  lua_Unsigned i = asize;  /* caller ensures t[i] is present */
   unsigned rnd = G(L)->seed;
   int n = (asize > 0) ? luaO_ceillog2(asize) : 0;  /* width of 'asize' */
   unsigned mask = (1u << n) - 1;  /* 11...111 with the width of 'asize' */
@@ -1268,6 +1287,11 @@ static lua_Unsigned hash_search (lua_State *L, Table *t, unsigned asize) {
 }
 
 
+/*
+** Binary search for a border in the array part. 'arraykeyisempty' takes
+** the *shifted* position, so the search runs over [i, j] in that
+** coordinate; the result is also shifted.
+*/
 static unsigned int binsearch (Table *array, unsigned int i, unsigned int j) {
   lua_assert(i <= j);
   while (j - i > 1u) {  /* binary search */
@@ -1297,6 +1321,15 @@ static lua_Unsigned newhint (Table *t, unsigned hint) {
 ** by one entry. Otherwise, do a binary search to find the border.
 ** If there is no array part, or its last element is non empty, the
 ** border may be in the hash part.
+** base 0 mod: in this flavour the returned border *is* the length of the
+** table, because keys are shifted down by one and the border is "one past
+** the last present key". The array part holds the keys [0, asize), which
+** is the same set of C-indices that stock Lua reaches with the indices
+** [1, asize]; 'arraykeyisempty' takes the shifted coordinate 'key + 1',
+** so all the border arithmetic below is literally the stock one, and the
+** value it produces (the stock index of the first absent entry) is the
+** number of elements. Only the search in the hash part needs the shifted
+** starting point 'asize'.
 */
 lua_Unsigned luaH_getn (lua_State *L, Table *t) {
   unsigned asize = t->asize;
@@ -1334,12 +1367,14 @@ lua_Unsigned luaH_getn (lua_State *L, Table *t) {
     /* (keys in the hash part cannot be hints) */
     *lenhint(t) = asize;
   }
-  /* no array part or t[asize] is not empty; check the hash part */
+  /* no array part or the last array entry is not empty; check the next key */
   lua_assert(asize == 0 || !arraykeyisempty(t, asize));
-  if (isdummy(t) || hashkeyisempty(t, asize + 1))
-    return asize;  /* 'asize + 1' is empty */
-  else  /* 'asize + 1' is also non empty */
-    return hash_search(L, t, asize);
+  if (isdummy(t) || hashkeyisempty(t, asize))
+    return asize;  /* the key 'asize' is absent: that is the length */
+  else  /* the key 'asize' is also present: search the hash part */
+    /* 'hash_search' returns the last present key; the length is one past
+       it, which is the same "+ 1" that the shifted coordinate implies */
+    return hash_search(L, t, asize) + 1u;
 }
 
 

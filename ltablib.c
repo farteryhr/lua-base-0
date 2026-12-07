@@ -73,8 +73,7 @@ static int tcreate (lua_State *L) {
 
 static int tinsert (lua_State *L) {
   lua_Integer pos;  /* where to insert new element */
-  lua_Integer e = aux_getn(L, 1, TAB_RW);
-  e = luaL_intop(+, e, 1);  /* first empty element */
+  lua_Integer e = aux_getn(L, 1, TAB_RW);  /* base 0 mod: first empty slot */
   switch (lua_gettop(L)) {
     case 2: {  /* called with only 2 arguments */
       pos = e;  /* insert new element at the end */
@@ -83,8 +82,8 @@ static int tinsert (lua_State *L) {
     case 3: {
       lua_Integer i;
       pos = luaL_checkinteger(L, 2);  /* 2nd argument is the position */
-      /* check whether 'pos' is in [1, e] */
-      luaL_argcheck(L, (lua_Unsigned)pos - 1u < (lua_Unsigned)e, 2,
+      /* base 0 mod: check whether 'pos' is in [0, e] */
+      luaL_argcheck(L, (lua_Unsigned)pos <= (lua_Unsigned)e, 2,
                        "position out of bounds");
       for (i = e; i > pos; i--) {  /* move up elements */
         lua_geti(L, 1, i - 1);
@@ -103,13 +102,14 @@ static int tinsert (lua_State *L) {
 
 static int tremove (lua_State *L) {
   lua_Integer size = aux_getn(L, 1, TAB_RW);
-  lua_Integer pos = luaL_optinteger(L, 2, size);
-  if (pos != size)  /* validate 'pos' if given */
-    /* check whether 'pos' is in [1, size + 1] */
-    luaL_argcheck(L, (lua_Unsigned)pos - 1u <= (lua_Unsigned)size, 2,
+  /* base 0 mod: the default position is the last element, '#t - 1' */
+  lua_Integer pos = luaL_optinteger(L, 2, size - 1);
+  if (pos != size - 1)  /* validate 'pos' if given */
+    /* check whether 'pos' is in [0, size] */
+    luaL_argcheck(L, (lua_Unsigned)pos <= (lua_Unsigned)size, 2,
                      "position out of bounds");
   lua_geti(L, 1, pos);  /* result = t[pos] */
-  for ( ; pos < size; pos++) {
+  for ( ; pos < size - 1; pos++) {
     lua_geti(L, 1, pos + 1);
     lua_seti(L, 1, pos);  /* t[pos] = t[pos + 1] */
   }
@@ -124,6 +124,8 @@ static int tremove (lua_State *L) {
 ** possible, copy in increasing order, which is better for rehashing.
 ** "possible" means destination after original range, or smaller
 ** than origin, or copying to another table.
+** base 0 mod: the source interval is [f, e), so 'e' is one past the last
+** element to move (and 't >= e' replaces the original 't > e').
 */
 static int tmove (lua_State *L) {
   lua_Integer f = luaL_checkinteger(L, 2);
@@ -132,14 +134,14 @@ static int tmove (lua_State *L) {
   int tt = !lua_isnoneornil(L, 5) ? 5 : 1;  /* destination table */
   checktab(L, 1, TAB_R);
   checktab(L, tt, TAB_W);
-  if (e >= f) {  /* otherwise, nothing to move */
+  if (e > f) {  /* otherwise, nothing to move */
     lua_Integer n, i;
-    luaL_argcheck(L, f > 0 || e < LUA_MAXINTEGER + f, 3,
+    luaL_argcheck(L, f >= 0 || e <= LUA_MAXINTEGER + f, 3,
                   "too many elements to move");
-    n = e - f + 1;  /* number of elements to move */
+    n = e - f;  /* number of elements to move */
     luaL_argcheck(L, t <= LUA_MAXINTEGER - n + 1, 4,
                   "destination wrap around");
-    if (t > e || t <= f || (tt != 1 && !lua_compare(L, 1, tt, LUA_OPEQ))) {
+    if (t >= e || t <= f || (tt != 1 && !lua_compare(L, 1, tt, LUA_OPEQ))) {
       for (i = 0; i < n; i++) {
         lua_geti(L, 1, f + i);
         lua_seti(L, tt, t + i);
@@ -168,18 +170,21 @@ static void addfield (lua_State *L, luaL_Buffer *b, lua_Integer i) {
 
 static int tconcat (lua_State *L) {
   luaL_Buffer b;
-  lua_Integer last = aux_getn(L, 1, TAB_R);
+  lua_Integer last = aux_getn(L, 1, TAB_R);  /* one past the last index */
   size_t lsep;
+  lua_Integer first;
   const char *sep = luaL_optlstring(L, 2, "", &lsep);
-  lua_Integer i = luaL_optinteger(L, 3, 1);
+  lua_Integer i = luaL_optinteger(L, 3, 0);  /* base 0 mod */
+  first = i;  /* separators go *between* the elements */
   last = luaL_optinteger(L, 4, last);
   luaL_buffinit(L, &b);
+  /* base 0 mod: the interval is [i, last), as in every other slicing
+  ** function of this flavour ('string.sub', 'table.move', 'table.unpack'). */
   for (; i < last; i++) {
+    if (i != first)
+      luaL_addlstring(&b, sep, lsep);
     addfield(L, &b, i);
-    luaL_addlstring(&b, sep, lsep);
   }
-  if (i == last)  /* add last value (if interval was not empty) */
-    addfield(L, &b, i);
   luaL_pushresult(&b);
   return 1;
 }
@@ -196,7 +201,7 @@ static int tpack (lua_State *L) {
   int n = lua_gettop(L);  /* number of elements to pack */
   lua_createtable(L, n, 1);  /* create result table */
   lua_insert(L, 1);  /* put it at index 1 */
-  for (i = n; i >= 1; i--)  /* assign elements */
+  for (i = n - 1; i >= 0; i--)  /* base 0 mod: assign elements to 0..n-1 */
     lua_seti(L, 1, i);
   lua_pushinteger(L, n);
   lua_setfield(L, 1, "n");  /* t.n = number of elements */
@@ -207,17 +212,16 @@ static int tpack (lua_State *L) {
 static int tunpack (lua_State *L) {
   lua_Unsigned n;
   lua_Integer len = aux_getn(L, 1, TAB_R);
-  lua_Integer i = luaL_optinteger(L, 2, 1);
+  lua_Integer i = luaL_optinteger(L, 2, 0);  /* base 0 mod */
   lua_Integer e = luaL_opt(L, luaL_checkinteger, 3, len);
-  if (i > e) return 0;  /* empty range */
-  n = l_castS2U(e) - l_castS2U(i);  /* number of elements minus 1 */
-  if (l_unlikely(n >= (unsigned int)INT_MAX  ||
-                 !lua_checkstack(L, (int)(++n))))
+  if (i >= e) return 0;  /* empty range */
+  n = l_castS2U(e) - l_castS2U(i);  /* base 0 mod: number of elements */
+  if (l_unlikely(n > (unsigned int)INT_MAX  ||
+                 !lua_checkstack(L, (int)n)))
     return luaL_error(L, "too many results to unpack");
-  for (; i < e; i++) {  /* push arg[i..e - 1] (to avoid overflows) */
+  for (; i < e; i++) {  /* base 0 mod: push arg[i..e - 1] */
     lua_geti(L, 1, i);
   }
-  lua_geti(L, 1, e);  /* push last element */
   return (int)n;
 }
 
@@ -401,7 +405,9 @@ static int sort (lua_State *L) {
     if (!lua_isnoneornil(L, 2))  /* is there a 2nd argument? */
       luaL_checktype(L, 2, LUA_TFUNCTION);  /* must be a function */
     lua_settop(L, 2);  /* make sure there are two arguments */
-    auxsort(L, 1, (IdxT)n, 0);
+    /* base 0 mod: 'auxsort' works on a closed interval [lo, up] that must
+    ** hold real elements, which is now [0, #t - 1]. */
+    auxsort(L, 0, (IdxT)n - 1, 0);
   }
   return 0;
 }

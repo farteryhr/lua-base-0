@@ -46,8 +46,12 @@
 
 
 
+/*
+** base 0 mod: the array part holds the keys [0, asize). 'lua_Unsigned u'
+** is the C-index of 'k' in the array, and it is also the key itself.
+*/
 #define luaH_fastgeti(t,k,res,tag) \
-  { Table *h = t; lua_Unsigned u = l_castS2U(k) - 1u; \
+  { Table *h = t; lua_Unsigned u = l_castS2U(k); \
     if ((u < h->asize)) { \
       tag = *getArrTag(h, u); \
       if (!tagisempty(tag)) { farr2val(h, u, tag, res); }} \
@@ -55,7 +59,7 @@
 
 
 #define luaH_fastseti(t,k,val,hres) \
-  { Table *h = t; lua_Unsigned u = l_castS2U(k) - 1u; \
+  { Table *h = t; lua_Unsigned u = l_castS2U(k); \
     if ((u < h->asize)) { \
       lu_byte *tag = getArrTag(h, u); \
       if (checknoTM(h->metatable, TM_NEWINDEX) || !tagisempty(*tag)) \
